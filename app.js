@@ -128,7 +128,11 @@ document.addEventListener("DOMContentLoaded", () => {
 function initApp() {
   // 1. Initial Icon Load
   lucide.createIcons();
-  
+  elements.tabTeacherMode.classList.add("active");
+  elements.tabClassMode.classList.remove("active");
+
+  elements.classFilterGroup.classList.add("hide");
+  elements.teacherFilterGroup.classList.remove("hide");
   // 2. Fetch database from Google Sheets
   fetchDataFromGoogleSheets();
   
