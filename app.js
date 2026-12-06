@@ -646,7 +646,7 @@ function openCellEditModal(day, periodIndex) {
   currentEditingCell.periodIndex = periodIndex;
   
   // Display context titles
-  elements.cellEditSubtitle.textContent = `${day} - Hour ${periodIndex} (${getTimeString(periodIndex)})`;
+  elements.cellEditSubtitle.textContent = `${day} - Hour ${periodIndex + 1} (${getTimeString(periodIndex)})`;
   
   // Find target department (use selected teacher's department in Teacher Mode)
   let subjectDept = activeFilters.department;
