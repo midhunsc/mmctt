@@ -514,7 +514,7 @@ function renderTimetableGrid() {
     tr.appendChild(tdDay);
     
     // Periods 1 to 6
-    for (let periodIdx = 0; periodIdx < 6; periodIdx++) {
+    for (let periodIdx = 0; periodIdx < 5; periodIdx++) {
       const tdCell = document.createElement("td");
       
       // Dynamic div representing interactive cell
