@@ -40,7 +40,7 @@ let activeFilters = {
   semester: "",
   department: "",
   classId: "",
-  mode: "class",     // "class" or "teacher"
+  mode: "teacher",     // "class" or "teacher"
   teacherId: ""      // Selected Faculty ID in teacher mode
 };
 
