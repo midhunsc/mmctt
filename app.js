@@ -56,7 +56,7 @@ let currentEditingCell = {
 };
 
 // Mapping of column indexes to Period names inside Google Sheet database
-const PERIOD_DATABASE_MAP = ["Hour 0", "Hour 1", "Hour 2", "Hour 3", "Hour 4", "Hour 5"];
+const PERIOD_DATABASE_MAP = ["Hour 1", "Hour 2", "Hour 3", "Hour 4", "Hour 5"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 
 // --- DOM ELEMENTS ---
@@ -1308,7 +1308,6 @@ function closeModal(modalEl) {
 // --- TIME FORMATTING HELPER ---
 function getTimeString(index) {
   const times = [
-    "09:00 - 09:55",
     "10:00 - 10:55",
     "11:05 - 12:00",
     "12:05 - 01:00",
