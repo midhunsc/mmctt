@@ -134,7 +134,7 @@ function initApp() {
   lucide.createIcons();
   elements.tabTeacherMode.classList.add("active");
   elements.tabClassMode.classList.remove("active");
-  elements.selectSem.value = "";
+  elements.selectSem.value = "ODD";
 
   elements.classFilterGroup.classList.add("hide");
   elements.teacherFilterGroup.classList.remove("hide");
@@ -394,6 +394,22 @@ function handleFilterChange() {
   }
 }
 
+// Teacher Mode semester grouping: ODD = S1/S3/S5/S7; EVEN = S2/S4/S6/S8.
+function matchesTeacherSemesterFilter(rowSemester, filterValue) {
+  const semester = String(rowSemester || "").trim().toUpperCase();
+  const filter = String(filterValue || "").trim().toUpperCase();
+  if (!filter) return true;
+  if (filter === "ODD") return ["S1", "S3", "S5", "S7"].includes(semester);
+  if (filter === "EVEN") return ["S2", "S4", "S6", "S8"].includes(semester);
+  return semester === filter;
+}
+
+function teacherSemesterFilterLabel(value) {
+  if (value === "ODD") return "Odd Semesters (1, 3, 5, 7)";
+  if (value === "EVEN") return "Even Semesters (2, 4, 6, 8)";
+  return value || "All Semesters";
+}
+
 // --- LOADING TIMETABLE GRID ---
 function loadTimetableForSelectedClass() {
   activeFilters.academicYear = elements.selectAY.value;
@@ -434,7 +450,7 @@ function loadTimetableForSelectedClass() {
     const entries = db.timetable.filter(t => {
       if (getVal(t, "Academic Year", "AcademicYear", "Year") !== activeFilters.academicYear) return false;
       const rowSem = getVal(t, "Semester").toUpperCase();
-      if (activeFilters.semester && rowSem !== activeFilters.semester.toUpperCase()) return false;
+      if (!matchesTeacherSemesterFilter(rowSem, activeFilters.semester)) return false;
       if (getVal(t, "Department", "Dept") && getVal(t, "Department", "Dept") !== activeFilters.department) return false;
       const facultyNames = String(getVal(t, "Faculty")).toLowerCase().split(",").map(x => x.trim());
       return facultyNames.includes(teacherName) || facultyNames.includes(activeFilters.teacherId.toLowerCase());
@@ -454,7 +470,7 @@ function loadTimetableForSelectedClass() {
   }
 
   elements.lblCurrentClass.textContent = activeFilters.mode === "teacher"
-    ? `${activeFilters.academicYear} | ${activeFilters.semester || "All Semesters"} | ${targetName}`
+    ? `${activeFilters.academicYear} | ${teacherSemesterFilterLabel(activeFilters.semester)} | ${targetName}`
     : `${activeFilters.academicYear} | ${activeFilters.semester} | ${targetName}`;
   renderTimetableGrid();
   elements.welcomeScreen.classList.add("hide");
@@ -700,7 +716,7 @@ function openCellEditModal(day, periodIndex) {
     elements.facultyAssignmentSection.classList.add("hide");
     elements.teacherCellSemesterGroup.classList.remove("hide");
     elements.teacherCellProgrammeGroup.classList.remove("hide");
-    elements.teacherCellSemester.value = state?.semester || (activeFilters.semester || "");
+    elements.teacherCellSemester.value = state?.semester || (/^S[1-8]$/.test(activeFilters.semester) ? activeFilters.semester : "");
     elements.teacherCellProgramme.value = state?.programme || "";
     elements.cellSelectSubject.innerHTML = '<option value="">Select semester and programme first</option>';
     elements.cellSelectSubject.disabled = true;
@@ -1078,7 +1094,7 @@ function executeCopyTimetable() {
     // Find entries belonging to source teacher
     sourceEntries = db.timetable.filter(t => 
       getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear &&
-      (!activeFilters.semester || getVal(t, "Semester").toUpperCase() === activeFilters.semester.toUpperCase()) &&
+      matchesTeacherSemesterFilter(getVal(t, "Semester"), activeFilters.semester) &&
       String(getVal(t, "Faculty")).split(",").map(f => f.trim()).includes(sourceId)
     );
   }
