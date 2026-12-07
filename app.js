@@ -48,6 +48,8 @@ let activeFilters = {
 // Key: "Day_PeriodIndex" (e.g., "Monday_0", "Tuesday_4")
 // Value: { subjectCode: "...", faculty: ["F001", "F002"] } OR in teacher mode: { subjectCode: "...", classId: "..." }
 let gridState = {};
+// Temporary in-memory clipboard for copying individual Teacher Mode timetable cells.
+let teacherCellClipboard = null;
 
 // Cell currently being edited
 let currentEditingCell = {
@@ -576,6 +578,42 @@ function renderTimetableGrid() {
         cellDiv.appendChild(addBtn);
       }
       
+      // Compact copy/paste controls are available only in Teacher Mode.
+      if (activeFilters.mode === "teacher") {
+        const cellActions = document.createElement("div");
+        cellActions.className = "teacher-cell-actions";
+
+        if (state && state.subjectCode) {
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "teacher-cell-action-btn teacher-cell-copy-btn";
+          copyBtn.title = "Copy this course entry";
+          copyBtn.setAttribute("aria-label", "Copy this course entry");
+          copyBtn.innerHTML = '<i data-lucide="copy"></i>';
+          copyBtn.addEventListener("click", event => {
+            event.stopPropagation();
+            copyTeacherCell(day, periodIdx);
+          });
+          cellActions.appendChild(copyBtn);
+        }
+
+        if (teacherCellClipboard) {
+          const pasteBtn = document.createElement("button");
+          pasteBtn.type = "button";
+          pasteBtn.className = "teacher-cell-action-btn teacher-cell-paste-btn";
+          pasteBtn.title = "Paste copied course entry here";
+          pasteBtn.setAttribute("aria-label", "Paste copied course entry here");
+          pasteBtn.innerHTML = '<i data-lucide="clipboard-paste"></i>';
+          pasteBtn.addEventListener("click", event => {
+            event.stopPropagation();
+            pasteTeacherCell(day, periodIdx);
+          });
+          cellActions.appendChild(pasteBtn);
+        }
+
+        if (cellActions.childElementCount) cellDiv.appendChild(cellActions);
+      }
+
       // Cell Click event to edit
       cellDiv.addEventListener("click", () => openCellEditModal(day, periodIdx));
       
@@ -588,6 +626,29 @@ function renderTimetableGrid() {
   
   // Refresh newly inserted icons
   lucide.createIcons();
+}
+
+// Copy/paste a complete Teacher Mode course entry between timetable cells.
+function copyTeacherCell(day, periodIdx) {
+  const source = gridState[`${day}_${periodIdx}`];
+  if (!source || !source.subjectCode) {
+    showToast("There is no course entry in this cell to copy.", "warning");
+    return;
+  }
+  teacherCellClipboard = { ...source };
+  renderTimetableGrid();
+  showToast(`Copied ${source.subjectCode}. Select Paste in another cell.`, "success");
+}
+
+function pasteTeacherCell(day, periodIdx) {
+  if (!teacherCellClipboard || !teacherCellClipboard.subjectCode) {
+    showToast("Copy a course entry first.", "warning");
+    return;
+  }
+  const destinationKey = `${day}_${periodIdx}`;
+  gridState[destinationKey] = { ...teacherCellClipboard };
+  renderTimetableGrid();
+  showToast(`Pasted ${teacherCellClipboard.subjectCode} into ${day}, Hour ${periodIdx + 1}.`, "success");
 }
 
 // Utility: extract name initials (e.g. Dr. Susan George -> S.G.)
