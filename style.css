@@ -864,6 +864,56 @@ select:disabled {
   }
 }
 
+/* Small per-cell copy and paste controls in Teacher Mode */
+.teacher-cell-actions {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.timetable-cell:hover .teacher-cell-actions,
+.teacher-cell-actions:focus-within {
+  opacity: 1;
+}
+
+.teacher-cell-action-btn {
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-card, #111827);
+  color: var(--text-muted);
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+.teacher-cell-action-btn:hover {
+  color: var(--text-main);
+  border-color: var(--accent-primary);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.teacher-cell-action-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: none) {
+  .teacher-cell-actions {
+    opacity: 1;
+  }
+}
+
 /* Teacher Mode semester indicator inside weekly timetable cells */
 .cell-subject-semester {
   display: inline-flex;
