@@ -101,8 +101,10 @@ const elements = {
   cellEditTitle: document.getElementById("cell-edit-title"),
   cellEditSubtitle: document.getElementById("cell-edit-subtitle"),
   
-  cellClassGroup: document.getElementById("cell-class-group"),
-  cellSelectClass: document.getElementById("cell-select-class"),
+  teacherCellSemester: document.getElementById("teacher-cell-semester"),
+  teacherCellProgramme: document.getElementById("teacher-cell-programme"),
+  teacherCellSemesterGroup: document.getElementById("teacher-cell-semester-group"),
+  teacherCellProgrammeGroup: document.getElementById("teacher-cell-programme-group"),
   
   cellSelectSubject: document.getElementById("cell-select-subject"),
   facultyAssignmentSection: document.getElementById("faculty-assignment-section"),
@@ -130,6 +132,7 @@ function initApp() {
   lucide.createIcons();
   elements.tabTeacherMode.classList.add("active");
   elements.tabClassMode.classList.remove("active");
+  elements.selectSem.value = "";
 
   elements.classFilterGroup.classList.add("hide");
   elements.teacherFilterGroup.classList.remove("hide");
@@ -175,7 +178,8 @@ function setupEventListeners() {
   
   // Cell Edit Modal Handlers
   elements.btnCloseCellEdit.addEventListener("click", () => closeModal(elements.modalCellEdit));
-  elements.cellSelectClass.addEventListener("change", handleCellClassChangeInDialog);
+  elements.teacherCellSemester.addEventListener("change", populateTeacherCellSubjects);
+  elements.teacherCellProgramme.addEventListener("change", populateTeacherCellSubjects);
   elements.cellSelectSubject.addEventListener("change", handleSubjectSelectionInDialog);
   elements.chkTwoFaculty.addEventListener("change", toggleSecondFacultyField);
   
@@ -343,65 +347,47 @@ function populateDepartmentDropdown() {
 }
 
 function handleFilterChange() {
-  const ay = elements.selectAY.value;
   const sem = elements.selectSem.value;
   const dept = elements.selectDept.value;
-  
-  // Reset buttons if filters are incomplete
-  if (!sem || !dept) {
-    elements.selectClass.innerHTML = '<option value="">Select Class</option>';
-    elements.selectClass.disabled = true;
-    elements.selectTeacher.innerHTML = '<option value="">Select Teacher</option>';
-    elements.selectTeacher.disabled = true;
+
+  elements.selectClass.innerHTML = '<option value="">Select Class</option>';
+  elements.selectClass.disabled = true;
+  elements.selectTeacher.innerHTML = '<option value="">Select Teacher</option>';
+  elements.selectTeacher.disabled = true;
+
+  if (!dept || (activeFilters.mode === "class" && !sem)) {
     elements.btnLoadClass.disabled = true;
     return;
   }
-  
+
   if (activeFilters.mode === "class") {
-    // Filter classes by Semester and Department
-    const filteredClasses = db.classes.filter(c => getVal(c, "Semester") === sem && getVal(c, "Department", "Dept") === dept);
-    
-    elements.selectClass.innerHTML = '<option value="">Select Class</option>';
-    if (filteredClasses.length > 0) {
-      filteredClasses.forEach(c => {
-        const option = document.createElement("option");
-        option.value = getVal(c, "Class ID", "ClassID", "ID");
-        option.textContent = `${getVal(c, "Short Name", "ShortName")} (${getVal(c, "Class Name", "ClassName")})`;
-        elements.selectClass.appendChild(option);
-      });
-      elements.selectClass.disabled = false;
-    } else {
+    const filteredClasses = db.classes.filter(c =>
+      getVal(c, "Semester").toUpperCase() === sem.toUpperCase() &&
+      getVal(c, "Department", "Dept") === dept
+    );
+
+    filteredClasses.forEach(c => {
       const option = document.createElement("option");
-      option.value = "";
-      option.textContent = "No classes found";
+      option.value = getVal(c, "Class ID", "ClassID", "ID");
+      option.textContent = `${getVal(c, "Short Name", "ShortName")} (${getVal(c, "Class Name", "ClassName")})`;
       elements.selectClass.appendChild(option);
-      elements.selectClass.disabled = true;
-    }
-    
+    });
+    elements.selectClass.disabled = filteredClasses.length === 0;
     elements.btnLoadClass.disabled = !elements.selectClass.value;
   } else {
-    // Filter teachers by Department
-    const filteredTeachers = db.faculty.filter(f => getVal(f, "Department", "Dept") === dept);
-    
-    elements.selectTeacher.innerHTML = '<option value="">Select Teacher</option>';
-    if (filteredTeachers.length > 0) {
-      filteredTeachers.forEach(f => {
-        const option = document.createElement("option");
-        const fId = getVal(f, "Faculty ID", "FacultyID", "ID");
-        const fName = getVal(f, "Faculty Name", "FacultyName", "Name");
-        option.value = fId;
-        option.textContent = `${fName} (${fId})`;
-        elements.selectTeacher.appendChild(option);
-      });
-      elements.selectTeacher.disabled = false;
-    } else {
+    const filteredTeachers = db.faculty
+      .filter(f => getVal(f, "Department", "Dept") === dept)
+      .sort((a, b) => getVal(a, "Faculty Name", "FacultyName", "Name").localeCompare(getVal(b, "Faculty Name", "FacultyName", "Name")));
+
+    filteredTeachers.forEach(f => {
       const option = document.createElement("option");
-      option.value = "";
-      option.textContent = "No teachers found in department";
+      const fId = getVal(f, "Faculty ID", "FacultyID", "ID");
+      const fName = getVal(f, "Faculty Name", "FacultyName", "Name");
+      option.value = fId;
+      option.textContent = `${fName} (${fId})`;
       elements.selectTeacher.appendChild(option);
-      elements.selectTeacher.disabled = true;
-    }
-    
+    });
+    elements.selectTeacher.disabled = filteredTeachers.length === 0;
     elements.btnLoadClass.disabled = !elements.selectTeacher.value;
   }
 }
@@ -411,97 +397,69 @@ function loadTimetableForSelectedClass() {
   activeFilters.academicYear = elements.selectAY.value;
   activeFilters.semester = elements.selectSem.value;
   activeFilters.department = elements.selectDept.value;
-  
-  let targetName = "";
   gridState = {};
-  
+
+  let targetName = "";
   if (activeFilters.mode === "class") {
     activeFilters.classId = elements.selectClass.value;
     const classObj = db.classes.find(c => getVal(c, "Class ID", "ClassID", "ID") === activeFilters.classId);
     targetName = classObj ? getVal(classObj, "Short Name", "ShortName") : activeFilters.classId;
-    
-    // Parse timetable entries
-    const classTimetableEntries = db.timetable.filter(t => 
+
+    const entries = db.timetable.filter(t =>
       getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear &&
-      getVal(t, "Semester") === activeFilters.semester &&
+      getVal(t, "Semester").toUpperCase() === activeFilters.semester.toUpperCase() &&
       getVal(t, "Class", "ClassID", "Class ID") === activeFilters.classId
     );
-    
-    classTimetableEntries.forEach(entry => {
+
+    entries.forEach(entry => {
       const day = getVal(entry, "Day");
-      const dbPeriod = getVal(entry, "Period");
-      const periodIdx = PERIOD_DATABASE_MAP.indexOf(dbPeriod);
-      
-      if (periodIdx !== -1) {
-        const subjectCode = getVal(entry, "Subject Code", "SubjectCode");
-        if (subjectCode && String(subjectCode).trim() !== "") {
-          let facultyList = [];
-          const entryFaculty = getVal(entry, "Faculty");
-          if (entryFaculty) {
-            const items = String(entryFaculty).split(",").map(f => f.trim()).filter(f => f !== "");
-            // Map names back to IDs if stored as names
-            facultyList = items.map(item => {
-              const matchedFaculty = db.faculty.find(f => getVal(f, "Faculty Name", "FacultyName", "Name").toLowerCase() === item.toLowerCase());
-              return matchedFaculty ? getVal(matchedFaculty, "Faculty ID", "FacultyID", "ID") : item;
-            });
-          }
-          
-          gridState[`${day}_${periodIdx}`] = {
-            subjectCode: subjectCode,
-            faculty: facultyList
-          };
-        }
-      }
+      const periodIdx = PERIOD_DATABASE_MAP.indexOf(getVal(entry, "Period"));
+      const subjectCode = getVal(entry, "Subject Code", "SubjectCode");
+      if (periodIdx < 0 || !subjectCode) return;
+      const names = String(getVal(entry, "Faculty")).split(",").map(x => x.trim()).filter(Boolean);
+      const faculty = names.map(name => {
+        const match = db.faculty.find(f => getVal(f, "Faculty Name", "FacultyName", "Name").toLowerCase() === name.toLowerCase());
+        return match ? getVal(match, "Faculty ID", "FacultyID", "ID") : name;
+      });
+      gridState[`${day}_${periodIdx}`] = { subjectCode, faculty };
     });
   } else {
     activeFilters.teacherId = elements.selectTeacher.value;
     const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
     targetName = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name") : activeFilters.teacherId;
-    const activeTeacherName = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name").toLowerCase() : "";
-    
-    // Parse timetable entries for this teacher (match either by Name or ID)
-    const teacherTimetableEntries = db.timetable.filter(t => {
-      const matchAY = getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear;
-      const matchSem = getVal(t, "Semester") === activeFilters.semester;
-      if (!matchAY || !matchSem) return false;
-      
-      const rowFacultyVal = String(getVal(t, "Faculty")).toLowerCase();
-      const rowFacultyItems = rowFacultyVal.split(",").map(item => item.trim());
-      
-      return rowFacultyItems.includes(activeTeacherName) || rowFacultyItems.includes(activeFilters.teacherId.toLowerCase());
+    const teacherName = targetName.toLowerCase();
+
+    const entries = db.timetable.filter(t => {
+      if (getVal(t, "Academic Year", "AcademicYear", "Year") !== activeFilters.academicYear) return false;
+      const rowSem = getVal(t, "Semester").toUpperCase();
+      if (activeFilters.semester && rowSem !== activeFilters.semester.toUpperCase()) return false;
+      if (getVal(t, "Department", "Dept") && getVal(t, "Department", "Dept") !== activeFilters.department) return false;
+      const facultyNames = String(getVal(t, "Faculty")).toLowerCase().split(",").map(x => x.trim());
+      return facultyNames.includes(teacherName) || facultyNames.includes(activeFilters.teacherId.toLowerCase());
     });
-    
-    teacherTimetableEntries.forEach(entry => {
+
+    entries.forEach(entry => {
       const day = getVal(entry, "Day");
-      const dbPeriod = getVal(entry, "Period");
-      const periodIdx = PERIOD_DATABASE_MAP.indexOf(dbPeriod);
-      
-      if (periodIdx !== -1) {
-        const subjectCode = getVal(entry, "Subject Code", "SubjectCode");
-        if (subjectCode && String(subjectCode).trim() !== "") {
-          gridState[`${day}_${periodIdx}`] = {
-            subjectCode: subjectCode,
-            classId: getVal(entry, "Class", "ClassID", "Class ID")
-          };
-        }
-      }
+      const periodIdx = PERIOD_DATABASE_MAP.indexOf(getVal(entry, "Period"));
+      const subjectCode = getVal(entry, "Subject Code", "SubjectCode");
+      if (periodIdx < 0 || !subjectCode) return;
+      gridState[`${day}_${periodIdx}`] = {
+        subjectCode,
+        semester: getVal(entry, "Semester"),
+        classId: getVal(entry, "Class", "ClassID", "Class ID")
+      };
     });
   }
-  
-  elements.lblCurrentClass.textContent = `${activeFilters.academicYear} | Semester ${activeFilters.semester} | ${targetName}`;
-  
-  // Render grid table UI
+
+  elements.lblCurrentClass.textContent = activeFilters.mode === "teacher"
+    ? `${activeFilters.academicYear} | ${activeFilters.semester || "All Semesters"} | ${targetName}`
+    : `${activeFilters.academicYear} | ${activeFilters.semester} | ${targetName}`;
   renderTimetableGrid();
-  
-  // Toggle Visibility
   elements.welcomeScreen.classList.add("hide");
   elements.timetableGridWrapper.classList.remove("hide");
-  
-  // Enable action buttons
   elements.btnSave.disabled = false;
   elements.btnPrint.disabled = false;
   elements.btnCopyTimetable.disabled = false;
-  
   showToast(`Loaded timetable for ${targetName}`, "success");
 }
 
@@ -541,6 +499,13 @@ function renderTimetableGrid() {
         codeSpan.className = "cell-subject-code";
         codeSpan.textContent = state.subjectCode;
         cellDiv.appendChild(codeSpan);
+
+        if (activeFilters.mode === "teacher" && state.semester) {
+          const semesterSpan = document.createElement("span");
+          semesterSpan.className = "cell-subject-semester";
+          semesterSpan.textContent = state.semester;
+          cellDiv.appendChild(semesterSpan);
+        }
         
         // Subject Name label
         const nameSpan = document.createElement("span");
@@ -648,88 +613,94 @@ function getInitials(name) {
 function openCellEditModal(day, periodIndex) {
   currentEditingCell.day = day;
   currentEditingCell.periodIndex = periodIndex;
-  
-  // Display context titles
   elements.cellEditSubtitle.textContent = `${day} - Hour ${periodIndex + 1} (${getTimeString(periodIndex)})`;
-  
-  // Find target department (use selected teacher's department in Teacher Mode)
-  let subjectDept = activeFilters.department;
-  if (activeFilters.mode === "teacher") {
-    const teacherObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-    if (teacherObj) {
-      subjectDept = getVal(teacherObj, "Department", "Dept");
-    }
-  }
-  
-  // 1. Populate Subject options filtered by current Department and Semester
-  const filteredSubjects = db.subjects.filter(s => 
-    getVal(s, "Department", "Dept") === subjectDept && 
-    getVal(s, "Semester") === activeFilters.semester
-  );
-  
-  elements.cellSelectSubject.innerHTML = '<option value="">-- Clear Hour (Free Hour) --</option>';
-  filteredSubjects.forEach(s => {
-    const option = document.createElement("option");
-    const sCode = getVal(s, "Subject Code", "SubjectCode");
-    const sName = getVal(s, "Subject Name", "SubjectName");
-    const sCat = getVal(s, "Category", "Course Category");
-    option.value = sCode;
-    option.textContent = `[${sCode}] ${sName} (${sCat})`;
-    elements.cellSelectSubject.appendChild(option);
-  });
-  
   const state = gridState[`${day}_${periodIndex}`];
-  
-  // Always hide class group in modal (resolved implicitly now)
-  elements.cellClassGroup.classList.add("hide");
-  
+
   if (activeFilters.mode === "class") {
+    elements.teacherCellSemesterGroup.classList.add("hide");
+    elements.teacherCellProgrammeGroup.classList.add("hide");
     elements.facultyAssignmentSection.classList.remove("hide");
-    
-    // Load current state if assigned
+    const filteredSubjects = db.subjects.filter(s =>
+      getVal(s, "Department", "Dept") === activeFilters.department &&
+      getVal(s, "Semester").toUpperCase() === activeFilters.semester.toUpperCase()
+    );
+    fillSubjectDropdown(filteredSubjects);
     if (state && state.subjectCode) {
       elements.cellSelectSubject.value = state.subjectCode;
-      
       populateFacultySelectors(state.subjectCode);
-      
-      if (state.faculty.length > 0) {
-        elements.cellSelectFaculty1.value = state.faculty[0];
-      } else {
-        elements.cellSelectFaculty1.value = "";
-      }
-      
-      if (state.faculty.length > 1) {
-        elements.chkTwoFaculty.checked = true;
-        elements.faculty2Wrapper.classList.remove("hide");
-        elements.cellSelectFaculty2.value = state.faculty[1];
-      } else {
-        elements.chkTwoFaculty.checked = false;
-        elements.faculty2Wrapper.classList.add("hide");
-        elements.cellSelectFaculty2.value = "";
-      }
+      elements.cellSelectFaculty1.value = (state.faculty || [])[0] || "";
+      elements.chkTwoFaculty.checked = (state.faculty || []).length > 1;
+      elements.faculty2Wrapper.classList.toggle("hide", !elements.chkTwoFaculty.checked);
+      elements.cellSelectFaculty2.value = (state.faculty || [])[1] || "";
     } else {
-      // Empty cell reset
-      elements.cellSelectSubject.value = "";
-      elements.chkTwoFaculty.checked = false;
-      elements.faculty2Wrapper.classList.add("hide");
-      elements.cellSelectFaculty1.innerHTML = '<option value="">Select Primary Teacher</option>';
-      elements.cellSelectFaculty2.innerHTML = '<option value="">Select Secondary Teacher</option>';
+      resetFacultyControls();
     }
   } else {
     elements.facultyAssignmentSection.classList.add("hide");
-    
-    // Load state
-    if (state && state.subjectCode) {
+    elements.teacherCellSemesterGroup.classList.remove("hide");
+    elements.teacherCellProgrammeGroup.classList.remove("hide");
+    elements.teacherCellSemester.value = state?.semester || (activeFilters.semester || "");
+    elements.teacherCellProgramme.value = state?.programme || "";
+    elements.cellSelectSubject.innerHTML = '<option value="">Select semester and programme first</option>';
+    elements.cellSelectSubject.disabled = true;
+    if (state?.subjectCode) {
+      const subject = db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === state.subjectCode);
+      const category = getVal(subject, "Category", "Course Category").trim().toUpperCase();
+      elements.teacherCellProgramme.value = category === "MSC" ? "PG" : "UG";
+      populateTeacherCellSubjects();
       elements.cellSelectSubject.value = state.subjectCode;
-    } else {
-      elements.cellSelectSubject.value = "";
     }
   }
-  
-  // Hide warning box on open
   elements.dialogClashWarning.classList.add("hide");
-  
   openModal(elements.modalCellEdit);
+}
+
+function fillSubjectDropdown(subjects) {
+  elements.cellSelectSubject.innerHTML = '<option value="">-- Clear Hour (Free Hour) --</option>';
+  subjects.forEach(subject => {
+    const code = getVal(subject, "Subject Code", "SubjectCode");
+    const name = getVal(subject, "Subject Name", "SubjectName");
+    const category = getVal(subject, "Category", "Course Category");
+    const option = document.createElement("option");
+    option.value = code;
+    option.textContent = `[${code}] ${name} (${category})`;
+    elements.cellSelectSubject.appendChild(option);
+  });
+  elements.cellSelectSubject.disabled = false;
+}
+
+function resetFacultyControls() {
+  elements.cellSelectSubject.value = "";
+  elements.chkTwoFaculty.checked = false;
+  elements.faculty2Wrapper.classList.add("hide");
+  elements.cellSelectFaculty1.innerHTML = '<option value="">Select Primary Teacher</option>';
+  elements.cellSelectFaculty2.innerHTML = '<option value="">Select Secondary Teacher</option>';
+}
+
+function populateTeacherCellSubjects() {
+  const semester = elements.teacherCellSemester.value;
+  const programme = elements.teacherCellProgramme.value;
+  if (!semester || !programme) {
+    elements.cellSelectSubject.innerHTML = '<option value="">Select semester and programme first</option>';
+    elements.cellSelectSubject.disabled = true;
+    return;
+  }
+
+  const teacher = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
+  const department = teacher ? getVal(teacher, "Department", "Dept") : activeFilters.department;
+  const subjects = db.subjects.filter(subject => {
+    const subjectDepartment = getVal(subject, "Department", "Dept");
+    const subjectSemester = getVal(subject, "Semester").toUpperCase();
+    const category = getVal(subject, "Category", "Course Category").trim().toUpperCase();
+    return subjectDepartment === department && subjectSemester === semester.toUpperCase() &&
+      (programme === "PG" ? category === "MSC" : category !== "MSC");
+  }).sort((a, b) => getVal(a, "Subject Name", "SubjectName").localeCompare(getVal(b, "Subject Name", "SubjectName")));
+
+  fillSubjectDropdown(subjects);
+  if (!subjects.length) {
+    elements.cellSelectSubject.innerHTML = '<option value="">No matching courses found</option>';
+    elements.cellSelectSubject.disabled = true;
+  }
 }
 
 function handleSubjectSelectionInDialog() {
@@ -888,61 +859,64 @@ function checkForSchedulingClashes() {
   }
 }
 
-function handleCellClassChangeInDialog() {
-  checkForSchedulingClashes();
+// --- APPLY CELL CHANGES ---
+function resolveClassIdForTeacherSubject(subjectCode, semester) {
+  const subject = db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === subjectCode);
+  const department = getVal(subject, "Department", "Dept") || activeFilters.department;
+  const matches = db.classes.filter(c =>
+    getVal(c, "Department", "Dept") === department &&
+    getVal(c, "Semester").toUpperCase() === semester.toUpperCase()
+  );
+  // The supplied Classes sheet has no subject-to-class key. Use the first matching
+  // class row as a deterministic fallback; exact mapping requires a Class ID in Subjects.
+  return matches.length ? getVal(matches[0], "Class ID", "ClassID", "ID") : "";
 }
 
-// --- APPLY CELL CHANGES ---
 function applyCellEditToGrid() {
   const day = currentEditingCell.day;
   const periodIdx = currentEditingCell.periodIndex;
   const subjectCode = elements.cellSelectSubject.value;
-  
+  const key = `${day}_${periodIdx}`;
+
   if (!subjectCode) {
-    // Empty cell representation
-    delete gridState[`${day}_${periodIdx}`];
-  } else {
-    if (activeFilters.mode === "class") {
-      const f1 = elements.cellSelectFaculty1.value;
-      const f2 = elements.cellSelectFaculty2.value;
-      
-      if (!f1) {
-        showToast("Please assign at least a Primary Teacher.", "warning");
+    delete gridState[key];
+  } else if (activeFilters.mode === "class") {
+    const f1 = elements.cellSelectFaculty1.value;
+    const f2 = elements.cellSelectFaculty2.value;
+    if (!f1) {
+      showToast("Please assign at least a Primary Teacher.", "warning");
+      return;
+    }
+    const assignedFaculty = [f1];
+    if (elements.chkTwoFaculty.checked && f2) {
+      if (f1 === f2) {
+        showToast("Primary and Secondary faculty cannot be the same person.", "warning");
         return;
       }
-      
-      const assignedFaculty = [f1];
-      if (elements.chkTwoFaculty.checked && f2) {
-        if (f1 === f2) {
-          showToast("Primary and Secondary faculty cannot be the same person.", "warning");
-          return;
-        }
-        assignedFaculty.push(f2);
-      }
-      
-      gridState[`${day}_${periodIdx}`] = {
-        subjectCode: subjectCode,
-        faculty: assignedFaculty
-      };
-    } else {
-      // Resolve Class ID matching the teacher's department and selected semester
-      const teacherObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-      const teacherDept = teacherObj ? getVal(teacherObj, "Department", "Dept") : activeFilters.department;
-      
-      const matchingClass = db.classes.find(c => 
-        getVal(c, "Department", "Dept") === teacherDept && 
-        getVal(c, "Semester") === activeFilters.semester
-      );
-      
-      const implicitClassId = matchingClass ? getVal(matchingClass, "Class ID", "ClassID", "ID") : "";
-      
-      gridState[`${day}_${periodIdx}`] = {
-        subjectCode: subjectCode,
-        classId: implicitClassId
-      };
+      assignedFaculty.push(f2);
     }
+    gridState[key] = { subjectCode, faculty: assignedFaculty };
+  } else {
+    const semester = elements.teacherCellSemester.value;
+    const programme = elements.teacherCellProgramme.value;
+    if (!semester || !programme) {
+      showToast("Please select the semester and UG/PG programme.", "warning");
+      return;
+    }
+    const subject = db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === subjectCode);
+    const category = getVal(subject, "Category", "Course Category").trim().toUpperCase();
+    if ((programme === "PG" && category !== "MSC") || (programme === "UG" && category === "MSC")) {
+      showToast("The selected course does not match the selected programme.", "warning");
+      return;
+    }
+    gridState[key] = {
+      subjectCode,
+      semester,
+      programme,
+      classId: resolveClassIdForTeacherSubject(subjectCode, semester)
+    };
   }
-  
+
   renderTimetableGrid();
   closeModal(elements.modalCellEdit);
 }
@@ -1043,7 +1017,7 @@ function executeCopyTimetable() {
     // Find entries belonging to source teacher
     sourceEntries = db.timetable.filter(t => 
       getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear &&
-      getVal(t, "Semester") === activeFilters.semester &&
+      (!activeFilters.semester || getVal(t, "Semester").toUpperCase() === activeFilters.semester.toUpperCase()) &&
       String(getVal(t, "Faculty")).split(",").map(f => f.trim()).includes(sourceId)
     );
   }
@@ -1077,8 +1051,13 @@ function executeCopyTimetable() {
           faculty: facultyList
         };
       } else {
+        const subjectCode = getVal(entry, "Subject Code", "SubjectCode");
+        const subject = db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === subjectCode);
+        const category = getVal(subject, "Category", "Course Category").toUpperCase();
         gridState[`${day}_${periodIdx}`] = {
-          subjectCode: getVal(entry, "Subject Code", "SubjectCode"),
+          subjectCode,
+          semester: getVal(entry, "Semester"),
+          programme: category === "MSC" ? "PG" : "UG",
           classId: getVal(entry, "Class", "ClassID", "Class ID")
         };
       }
@@ -1095,208 +1074,174 @@ async function saveTimetableToSheets() {
   elements.btnSave.disabled = true;
   elements.btnSave.innerHTML = '<i class="spin-icon" data-lucide="loader-2"></i> Saving...';
   lucide.createIcons();
-  
-  // Pack grid data into post payload (all 30 slots)
-  const entriesToSend = [];
-  
-  DAYS.forEach(day => {
-    for (let periodIdx = 0; periodIdx < 6; periodIdx++) {
-      const periodDbStr = PERIOD_DATABASE_MAP[periodIdx];
-      const cell = gridState[`${day}_${periodIdx}`];
-      
-      let subjectCode = "";
-      let subjectName = "";
-      let category = "";
-      let department = activeFilters.department;
-      let faculty = "";
-      let classId = "";
-      
-      if (cell && cell.subjectCode) {
-        subjectCode = cell.subjectCode;
-          const subjectObj = db.subjects.find(s =>
-            String(getVal(s, "Subject Code", "SubjectCode"))
-              .trim()
-              .toUpperCase()
-            ===
-            String(cell.subjectCode)
-              .trim()
-              .toUpperCase()
-          );
-            
-            if (subjectObj) {
-              subjectName = getVal(
-                subjectObj,
-                "Subject Name",
-                "SubjectName"
-              );
-            
-              category = getVal(
-                subjectObj,
-                "Category",
-                "Course Category"
-              );
-            
-              department = getVal(
-                subjectObj,
-                "Department",
-                "Dept"
-              );
-            }
-        
-        if (activeFilters.mode === "class") {
-          const facultyNames = cell.faculty.map(fId => {
-            const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === fId);
-            return facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name") : fId;
-          });
-          faculty = facultyNames.join(", ");
-          classId = activeFilters.classId;
-        } else {
-          const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-          faculty = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name") : activeFilters.teacherId;
-          classId = cell.classId;
-        }
-      } else {
-        // Empty slot defaults
-        if (activeFilters.mode === "class") {
-          classId = activeFilters.classId;
-        } else {
-          const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-          faculty = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name") : activeFilters.teacherId;
-          
-          // Resolve implicit Class ID matching the teacher's department and selected semester for empty rows
-          const teacherDept = facObj ? getVal(facObj, "Department", "Dept") : activeFilters.department;
-          const matchingClass = db.classes.find(c => 
-            getVal(c, "Department", "Dept") === teacherDept && 
-            getVal(c, "Semester") === activeFilters.semester
-          );
-          classId = matchingClass ? getVal(matchingClass, "Class ID", "ClassID", "ID") : "";
-        }
-      }
-      
-      entriesToSend.push({
-        day: day,
-        period: periodDbStr,
-      
-        subjectCode: subjectCode,
-        subjectName: subjectName,
-        category: category,
-        department: department,
-      
-        faculty: faculty,
-        classId: classId
+
+  const teacher = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
+  const teacherName = teacher ? getVal(teacher, "Faculty Name", "FacultyName", "Name") : activeFilters.teacherId;
+  const allRows = [];
+  const payloads = [];
+
+  if (activeFilters.mode === "class") {
+    for (let periodIdx = 0; periodIdx < PERIOD_DATABASE_MAP.length; periodIdx++) {
+      DAYS.forEach(day => {
+        const cell = gridState[`${day}_${periodIdx}`];
+        const subject = cell?.subjectCode
+          ? db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === cell.subjectCode)
+          : null;
+        const faculty = (cell?.faculty || []).map(id => {
+          const f = db.faculty.find(x => getVal(x, "Faculty ID", "FacultyID", "ID") === id);
+          return f ? getVal(f, "Faculty Name", "FacultyName", "Name") : id;
+        }).join(", ");
+        allRows.push({
+          academicYear: activeFilters.academicYear,
+          semester: activeFilters.semester,
+          day,
+          period: PERIOD_DATABASE_MAP[periodIdx],
+          subjectCode: cell?.subjectCode || "",
+          subjectName: getVal(subject, "Subject Name", "SubjectName"),
+          category: getVal(subject, "Category", "Course Category"),
+          department: getVal(subject, "Department", "Dept") || activeFilters.department,
+          faculty,
+          classId: activeFilters.classId
+        });
       });
     }
-  });
-  
-  const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-  const teacherName = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name") : activeFilters.teacherId;
-  
-  const payload = {
-    academicYear: activeFilters.academicYear,
-    semester: activeFilters.semester,
-    mode: activeFilters.mode,
-    targetId: (activeFilters.mode === "class") ? activeFilters.classId : teacherName,
-    entries: entriesToSend
-  };
-  
-  if (config.apiUrl) {
-    try {
+    payloads.push({
+      academicYear: activeFilters.academicYear,
+      semester: activeFilters.semester,
+      mode: "class",
+      targetId: activeFilters.classId,
+      entries: allRows
+    });
+  } else {
+    // Preserve the existing Apps Script contract: one request per semester.
+    // Include previously saved semesters as well, so clearing a semester's last
+    // assignment also clears its old rows at the backend.
+    const teacherNameLower = teacherName.toLowerCase();
+    const savedSemesters = db.timetable.filter(row => {
+      if (getVal(row, "Academic Year", "AcademicYear", "Year") !== activeFilters.academicYear) return false;
+      const names = String(getVal(row, "Faculty")).toLowerCase().split(",").map(x => x.trim());
+      return names.includes(teacherNameLower) || names.includes(activeFilters.teacherId.toLowerCase());
+    }).map(row => getVal(row, "Semester").toUpperCase()).filter(Boolean);
+    const editedSemesters = Object.values(gridState).filter(cell => cell?.subjectCode)
+      .map(cell => String(cell.semester || "").toUpperCase()).filter(Boolean);
+    const semesters = [...new Set([...savedSemesters, ...editedSemesters])].sort();
+
+    if (!semesters.length) {
+      showToast("There are no timetable entries to save. Assign at least one hour first.", "warning");
+      elements.btnSave.disabled = false;
+      elements.btnSave.innerHTML = '<i data-lucide="save"></i> Save to Sheets';
+      lucide.createIcons();
+      return;
+    }
+
+    semesters.forEach(semester => {
+      const semesterRows = [];
+      DAYS.forEach(day => {
+        for (let periodIdx = 0; periodIdx < PERIOD_DATABASE_MAP.length; periodIdx++) {
+          const cell = gridState[`${day}_${periodIdx}`];
+          const belongsToSemester = cell?.subjectCode && String(cell.semester).toUpperCase() === semester;
+          const subject = belongsToSemester
+            ? db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === cell.subjectCode)
+            : null;
+          const row = {
+            academicYear: activeFilters.academicYear,
+            semester,
+            day,
+            period: PERIOD_DATABASE_MAP[periodIdx],
+            subjectCode: belongsToSemester ? cell.subjectCode : "",
+            subjectName: getVal(subject, "Subject Name", "SubjectName"),
+            category: getVal(subject, "Category", "Course Category"),
+            department: getVal(subject, "Department", "Dept") || activeFilters.department,
+            faculty: teacherName,
+            classId: belongsToSemester ? (cell.classId || resolveClassIdForTeacherSubject(cell.subjectCode, semester)) : ""
+          };
+          semesterRows.push(row);
+          allRows.push(row);
+        }
+      });
+      payloads.push({
+        academicYear: activeFilters.academicYear,
+        semester,
+        mode: "teacher",
+        targetId: teacherName,
+        entries: semesterRows
+      });
+    });
+  }
+
+  try {
+    // Sequential requests avoid simultaneous delete/insert operations against the same sheet.
+    for (const payload of payloads) {
       const response = await fetch(config.apiUrl, {
         method: "POST",
         mode: "cors",
-        headers: {
-          "Content-Type": "text/plain"
-        },
+        headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(payload)
       });
-      
       const json = await response.json();
-      
-      if (json.status === "success") {
-        showToast("Timetable saved successfully!", "success");
-        
-        clearLocalTimetableMemory();
-        
-        entriesToSend.forEach(entry => {
-          db.timetable.push({
-            "Academic Year": activeFilters.academicYear,
-            "Semester": activeFilters.semester,
-          
-            "Department": entry.department,
-            "Class": entry.classId,
-          
-            "Day": entry.day,
-            "Period": entry.period,
-          
-            "Subject Code": entry.subjectCode,
-            "Subject Name": entry.subjectName,
-            "Category": entry.category,
-          
-            "Faculty": entry.faculty
-          });
-        });
-        
-        renderTimetableGrid();
-      } else {
-        throw new Error(json.message);
+      if (!response.ok || json.status !== "success") {
+        throw new Error(json.message || `HTTP ${response.status} while saving ${payload.semester}`);
       }
-    } catch (error) {
-      console.error(error);
-      showToast("Sync Error: Saved changes only in local session memory.", "error");
-      saveLocallyToMock(entriesToSend);
     }
-  } else {
-    saveLocallyToMock(entriesToSend);
-    showToast("Saved successfully! (Demo Mode - Saved in Session Memory)", "success");
+
+    clearLocalTimetableMemory();
+    allRows.filter(row => row.subjectCode).forEach(entry => {
+      db.timetable.push({
+        "Academic Year": entry.academicYear,
+        "Semester": entry.semester,
+        "Department": entry.department,
+        "Class": entry.classId,
+        "Day": entry.day,
+        "Period": entry.period,
+        "Subject Code": entry.subjectCode,
+        "Subject Name": entry.subjectName,
+        "Category": entry.category,
+        "Faculty": entry.faculty
+      });
+    });
+    showToast("Timetable saved successfully!", "success");
+    renderTimetableGrid();
+  } catch (error) {
+    console.error("Timetable save failed:", error);
+    showToast(`Save failed: ${error.message}. Check the Apps Script save response.`, "error");
+  } finally {
+    elements.btnSave.disabled = false;
+    elements.btnSave.innerHTML = '<i data-lucide="save"></i> Save to Sheets';
+    lucide.createIcons();
   }
-  
-  elements.btnSave.disabled = false;
-  elements.btnSave.innerHTML = '<i data-lucide="save"></i> Save to Sheets';
-  lucide.createIcons();
 }
 
 function clearLocalTimetableMemory() {
   const facObj = db.faculty.find(f => getVal(f, "Faculty ID", "FacultyID", "ID") === activeFilters.teacherId);
-  const activeTeacherName = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name").toLowerCase() : "";
-  
+  const teacherName = facObj ? getVal(facObj, "Faculty Name", "FacultyName", "Name").toLowerCase() : "";
   db.timetable = db.timetable.filter(t => {
-    const matchAY = getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear;
-    const matchSem = getVal(t, "Semester") === activeFilters.semester;
-    if (matchAY && matchSem) {
-      if (activeFilters.mode === "class") {
-        return getVal(t, "Class", "ClassID", "Class ID") !== activeFilters.classId;
-      } else {
-        const rowFacultyVal = String(getVal(t, "Faculty")).toLowerCase();
-        const rowFacultyItems = rowFacultyVal.split(",").map(f => f.trim());
-        return !(rowFacultyItems.includes(activeTeacherName) || rowFacultyItems.includes(activeFilters.teacherId.toLowerCase()));
-      }
+    const sameYear = getVal(t, "Academic Year", "AcademicYear", "Year") === activeFilters.academicYear;
+    if (!sameYear) return true;
+    if (activeFilters.mode === "class") {
+      return getVal(t, "Semester").toUpperCase() !== activeFilters.semester.toUpperCase() ||
+        getVal(t, "Class", "ClassID", "Class ID") !== activeFilters.classId;
     }
-    return true;
+    const facultyValues = String(getVal(t, "Faculty")).toLowerCase().split(",").map(x => x.trim());
+    return !(facultyValues.includes(teacherName) || facultyValues.includes(activeFilters.teacherId.toLowerCase()));
   });
 }
 
 function saveLocallyToMock(entriesToSend) {
   clearLocalTimetableMemory();
-  
-  entriesToSend.forEach(entry => {
-      db.timetable.push({
-      "Academic Year": activeFilters.academicYear,
-      "Semester": activeFilters.semester,
-    
+  entriesToSend.filter(entry => entry.subjectCode).forEach(entry => {
+    db.timetable.push({
+      "Academic Year": entry.academicYear || activeFilters.academicYear,
+      "Semester": entry.semester,
       "Department": entry.department,
       "Class": entry.classId,
-    
       "Day": entry.day,
       "Period": entry.period,
-    
       "Subject Code": entry.subjectCode,
       "Subject Name": entry.subjectName,
       "Category": entry.category,
-    
       "Faculty": entry.faculty
     });
   });
-  
   renderTimetableGrid();
 }
 
