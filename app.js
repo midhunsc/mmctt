@@ -27,6 +27,38 @@ function getVal(obj, ...keys) {
   return "";
 }
 
+// Normalize Subjects rows that were entered with the columns in this order:
+// Category | Subject Code | Subject Name | Department | Semester
+// The official sheet header order is:
+// Subject Code | Subject Name | Category | Department | Semester
+// This prevents duplicate dropdown values such as "Major 7" from being used
+// as subject codes and selecting a course from another department.
+function normalizeSubjectRows(rows) {
+  const categoryPattern = /^(major|minor|vac|sec|mdc|aec)(\s*\d+)?$/i;
+  const courseCodePattern = /^(ku|u|mscs)[a-z0-9]+$/i;
+
+  return (Array.isArray(rows) ? rows : []).map(row => {
+    if (!row || typeof row !== "object") return row;
+
+    const currentCode = getVal(row, "Subject Code", "SubjectCode");
+    const currentName = getVal(row, "Subject Name", "SubjectName");
+    const currentCategory = getVal(row, "Category", "Course Category");
+
+    // Detect the alternate/malformed column order only when both the category
+    // and course-code patterns match. Correctly arranged rows remain unchanged.
+    if (categoryPattern.test(currentCode) && courseCodePattern.test(currentName)) {
+      return {
+        ...row,
+        "Subject Code": currentName,
+        "Subject Name": currentCategory,
+        "Category": currentCode
+      };
+    }
+
+    return row;
+  });
+}
+
 // --- GLOBAL APPLICATION STATE ---
 let db = { ...MOCK_DATABASE };
 let config = {
@@ -257,7 +289,7 @@ async function fetchDataFromGoogleSheets() {
     if (json.status === "success") {
       db.classes = json.data.classes || [];
       db.faculty = json.data.faculty || [];
-      db.subjects = json.data.subjects || [];
+      db.subjects = normalizeSubjectRows(json.data.subjects || []);
       db.subjectfaculty = json.data.subjectfaculty || [];
       db.timetable = json.data.timetable || [];
       db.departments = json.data.departments || [];
@@ -938,15 +970,51 @@ function checkForSchedulingClashes() {
 
 // --- APPLY CELL CHANGES ---
 function resolveClassIdForTeacherSubject(subjectCode, semester) {
-  const subject = db.subjects.find(s => getVal(s, "Subject Code", "SubjectCode") === subjectCode);
-  const department = getVal(subject, "Department", "Dept") || activeFilters.department;
-  const matches = db.classes.filter(c =>
-    getVal(c, "Department", "Dept") === department &&
-    getVal(c, "Semester").toUpperCase() === semester.toUpperCase()
+  const normalizedCode = String(subjectCode || "").trim().toUpperCase();
+  const normalizedSemester = String(semester || "").trim().toUpperCase();
+
+  const subject = db.subjects.find(s =>
+    getVal(s, "Subject Code", "SubjectCode").trim().toUpperCase() === normalizedCode
   );
-  // The supplied Classes sheet has no subject-to-class key. Use the first matching
-  // class row as a deterministic fallback; exact mapping requires a Class ID in Subjects.
-  return matches.length ? getVal(matches[0], "Class ID", "ClassID", "ID") : "";
+
+  if (!subject) {
+    console.warn(`Subject not found while resolving class: ${subjectCode}`);
+    return "";
+  }
+
+  const department = getVal(subject, "Department", "Dept");
+  const category = getVal(subject, "Category", "Course Category").trim().toUpperCase();
+
+  let matches = db.classes.filter(c =>
+    getVal(c, "Department", "Dept") === department &&
+    getVal(c, "Semester").trim().toUpperCase() === normalizedSemester
+  );
+
+  // Where a department has both UG and PG classes in the same semester,
+  // use the course category to distinguish them instead of taking matches[0].
+  if (category === "MSC") {
+    matches = matches.filter(c =>
+      /msc|m\.?sc/i.test(getVal(c, "Class Name", "ClassName", "Short Name", "ShortName"))
+    );
+  } else {
+    const ugMatches = matches.filter(c =>
+      !/msc|m\.?sc/i.test(getVal(c, "Class Name", "ClassName", "Short Name", "ShortName"))
+    );
+    if (ugMatches.length) matches = ugMatches;
+  }
+
+  // Never guess when more than one class remains. An empty Class ID is safer
+  // than silently assigning a course to an unrelated class.
+  if (matches.length !== 1) {
+    if (matches.length > 1) {
+      console.warn(`Multiple classes match ${subjectCode} (${department}, ${semester}). Add an explicit Class ID mapping.`);
+    } else {
+      console.warn(`No class found for ${subjectCode} (${department}, ${semester}).`);
+    }
+    return "";
+  }
+
+  return getVal(matches[0], "Class ID", "ClassID", "ID");
 }
 
 function applyCellEditToGrid() {
